@@ -200,6 +200,16 @@ def msde_query(indicator: str, indicator_type: str = None) -> Optional[Dict]:
             else: logger.error(f"Microsoft Defender API Error ({r.status_code}): {r.text}"); return None
         except RequestException as e: logger.error(f"Microsoft Defender Network Error: {e}"); return None
 
+def netapi_query(indicator: str, indicator_type: str = None) -> Optional[Dict]:
+    with requests.Session() as s:
+        try:
+            r = s.get("https://netapi.com/api-json/", params={"method": "compromised-check", "value": indicator}, timeout=10)
+            if r.status_code == 200:
+                data = r.json()
+                return data if data.get("listed_now") or data.get("listed_ever") else None
+            else: logger.error(f"NetAPI API Error ({r.status_code}): {r.text}"); return None
+        except RequestException as e: logger.error(f"NetAPI Network Error: {e}"); return None
+
 def netlas_query(indicator: str, indicator_type: str = None) -> Optional[Dict]:
     key = os.getenv("NETLAS_API_KEY")
     if not key: return None
@@ -365,6 +375,7 @@ SOURCES_REGISTRY = [
     {"name": "Hybrid Analysis", "env_keys": ["HYBRID_API_KEY"], "types": {"hash"}, "func": hybrid_query},
     {"name": "LeakIX", "env_keys": ["LEAKIX_API_KEY"], "types": {"ip"}, "func": leakix_query},
     {"name": "Microsoft Defender", "env_keys": ["MSDE_TENANT_ID", "MSDE_CLIENT_ID", "MSDE_CLIENT_SECRET"], "types": {"domain", "ip", "hash"}, "func": msde_query},
+    {"name": "NetAPI", "env_keys": [], "types": {"domain", "ip"}, "func": netapi_query},
     {"name": "Netlas", "env_keys": ["NETLAS_API_KEY"], "types": {"domain", "ip"}, "func": netlas_query},
     {"name": "Pulsedive", "env_keys": ["PULSEDIVE_API_KEY"], "types": {"domain", "ip", "hash"}, "func": pulsedive_query},
     {"name": "Shodan", "env_keys": ["SHODAN_API_KEY"], "types": {"domain", "ip"}, "func": shodan_query},

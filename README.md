@@ -33,6 +33,7 @@ All API keys are managed via a single `.env` file. Sources without configured ke
 | **Hybrid Analysis** | `HYBRID_API_KEY` |
 | **LeakIX** | `LEAKIX_API_KEY` |
 | **Microsoft Defender** | `MSDE_TENANT_ID`, `MSDE_CLIENT_ID`, `MSDE_CLIENT_SECRET` |
+| **NetAPI** | *(No key required)* |
 | **Netlas** | `NETLAS_API_KEY` |
 | **Pulsedive** | `PULSEDIVE_API_KEY` |
 | **Shodan** | `SHODAN_API_KEY` |
@@ -145,6 +146,7 @@ def lookup_indicator(indicator: str, indicator_type: str = None, source: str = N
 | **Hybrid Analysis** | ❌ | ❌ | ✅ | `HYBRID_API_KEY` |
 | **LeakIX** | ❌ | ✅ | ❌ | `LEAKIX_API_KEY` |
 | **Microsoft Defender** | ✅ | ✅ | ✅ | `MSDE_*` |
+| **NetAPI** | ✅ | ✅ | ❌ | None |
 | **Netlas** | ✅ | ✅ | ❌ | `NETLAS_API_KEY` |
 | **Pulsedive** | ✅ | ✅ | ✅ | `PULSEDIVE_API_KEY` |
 | **Shodan** | ✅ | ✅ | ❌ | `SHODAN_API_KEY` |
