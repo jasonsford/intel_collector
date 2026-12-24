@@ -1,0 +1,6 @@
+# =============================================================================
+# intel_collector - Development Dependencies
+# =============================================================================
+# Install with: pip install -r requirements.txt -r requirements-dev.txt
+
+pytest>=8.0

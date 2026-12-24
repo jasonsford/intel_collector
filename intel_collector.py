@@ -16,11 +16,10 @@ import re
 import csv
 import json
 import logging
-import tempfile
 import time
 from datetime import datetime, timezone
 from typing import Optional, Dict, Any, List
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from ipaddress import IPv4Address
 from pathlib import Path
 
@@ -40,12 +39,26 @@ logging.basicConfig(
 )
 logger = logging.getLogger("intel_collector")
 
+def _is_cacheable(response) -> bool:
+    """Only successful data queries are cacheable.
+
+    OAuth token endpoints are excluded so that client secrets (sent in POST
+    bodies) and short-lived bearer tokens are never written to the cache
+    database in plaintext.
+    """
+    if response.status_code >= 500:
+        return False
+    url = (response.request.url or "").lower()
+    return not any(marker in url for marker in ("oauth2/token", "login.microsoftonline.com"))
+
 requests_cache.install_cache(
     cache_name="intel_cache",
     backend="sqlite",
     expire_after=3600,
-    allowable_methods=["GET", "POST"],
-    filter_fn=lambda response: response.status_code < 500
+    # GET only: the only POSTs in this tool are OAuth token requests, which
+    # must never be cached
+    allowable_methods=["GET"],
+    filter_fn=_is_cacheable
 )
 
 # Validation Helper Methods
@@ -61,7 +74,9 @@ def validate_ip(ip: str) -> bool:
         return False
 
 def validate_hash(h: str) -> bool:
-    return len(h) in (32, 40, 64, 128)
+    # Hex-only: indicators are interpolated into source URLs, so non-hex
+    # characters ("?", "/", "#", ...) would break out of the intended endpoint
+    return bool(re.fullmatch(r"[0-9a-fA-F]{32}|[0-9a-fA-F]{40}|[0-9a-fA-F]{64}|[0-9a-fA-F]{128}", h))
 
 # Intel Sources
 
@@ -261,9 +276,10 @@ def strato_query(indicator: str, indicator_type: str = None) -> Optional[Dict]:
     try:
         r = requests.get(url, timeout=10)
         if r.status_code != 200: logger.error(f"Stratosphere Download Error ({r.status_code})"); return None
-        with tempfile.NamedTemporaryFile(mode="w+", delete=True, suffix=".csv") as tmp:
-            tmp.write(r.text); tmp.seek(0)
-            if indicator in tmp.read(): return {"source": "Stratosphere IPS", "match": indicator, "list": "last_24h"}
+        # Exact, whole-field match: a substring search produces false positives
+        # (e.g. "1.2.3.4" matching inside "11.2.3.45")
+        if any(field.strip() == indicator for line in r.text.splitlines() for field in line.split(",")):
+            return {"source": "Stratosphere IPS", "match": indicator, "list": "last_24h"}
     except RequestException as e: logger.error(f"Stratosphere Network Error: {e}")
     return None
 
@@ -430,7 +446,11 @@ class IntelCollector:
 
     def find(self, indicator: str, indicator_type: Optional[str] = None, sources: Optional[List[str]] = None, save_file: bool = True) -> QueryResult:
         indicator_type = self._validate_and_route(indicator, forced_type=indicator_type)
-        
+
+        # Normalize hash casing so every source receives the same value
+        if indicator_type == "hash":
+            indicator = indicator.lower()
+
         if indicator_type:
             is_valid = False
             if indicator_type == "domain": is_valid = validate_domain(indicator)

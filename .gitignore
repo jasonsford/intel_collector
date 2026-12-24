@@ -1,0 +1,11 @@
+# Local configuration & secrets — never commit
+.env
+
+# Runtime artifacts
+intel_cache.sqlite*
+__pycache__/
+.pytest_cache/
+*.py[cod]
+
+# Saved query reports (README examples use ./reports as output dir)
+reports/

@@ -19,6 +19,14 @@ A consolidated threat intelligence aggregator that queries multiple public and e
 ### Install dependencies
 pip install -r requirements.txt
 
+### Run tests
+The test suite is fully offline (mocked HTTP + a localhost server) and never contacts live intel APIs.
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
 ### Configuration (`.env`)
 
 All API keys are managed via a single `.env` file. Sources without configured keys are automatically skipped at runtime.
@@ -186,7 +194,7 @@ def lookup_indicator(indicator: str, indicator_type: str = None, source: str = N
 
 Contributions are welcome! Please ensure:
 1. New sources follow the existing function signature: `def <source>_query(indicator: str, indicator_type: str = None) -> Optional[Dict]`
-2. All requests use `requests.Session()` with `timeout=10`
+2. All requests use `requests.Session()` with an explicit `timeout` (10s for API calls; bulk list downloads such as URLhaus use 30s)
 3. Add entries to `SOURCES_REGISTRY` with correct `env_keys` and `types`
 
 ---
