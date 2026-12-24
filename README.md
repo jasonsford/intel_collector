@@ -25,7 +25,7 @@ All API keys are managed via a single `.env` file. Sources without configured ke
 
 | Source | Required `.env` Variables |
 |--------|---------------------------|
-| **Circl.lu** | `CIRCL_API_KEY` |
+| **Circl.lu** | *(No key required)* |
 | **CrowdStrike** | `CRWD_CLIENT_ID`, `CRWD_CLIENT_SECRET` |
 | **Emerging Threats** | `ETINTEL_API_KEY` |
 | **Filescan.io** | `FILESCAN_API_KEY` |
@@ -152,7 +152,7 @@ def lookup_indicator(indicator: str, indicator_type: str = None, source: str = N
 | **Shodan** | ✅ | ✅ | ❌ | `SHODAN_API_KEY` |
 | **Stalkphish** | ❌ | ✅ | ❌ | `STALKPHISH_API_KEY` |
 | **Stratosphere IPS** | ❌ | ✅ | ❌ | None |
-| **Triage** | ✅ | ✅ | ✅ | `TRIAGE_API_KEY` |
+| **Triage** | ❌ | ❌ | ✅ | `TRIAGE_API_KEY` |
 | **URLhaus** | ✅ | ❌ | ❌ | `URLHAUS_API_KEY` |
 | **URLScan** | ✅ | ✅ | ✅ | `URLSCAN_API_KEY` |
 | **VirusTotal** | ✅ | ✅ | ✅ | `VIRUSTOTAL_API_KEY` |
