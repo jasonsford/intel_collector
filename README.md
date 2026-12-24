@@ -2,14 +2,15 @@
 
 A consolidated threat intelligence aggregator that queries multiple public and enterprise APIs for domains, IP addresses, and file hashes.
 
-## Key Features (v3.0)
+## Key Features (v3.0.5)
 - **Single-File Architecture**: All sources consolidated into one modular script using a registry pattern
 - **Dynamic `.env` Routing**: Sources automatically enable/disable based on API key presence. Leave a key empty to skip that provider
-- **Request Caching**: Built-in `requests-cache` deduplicates identical queries, saves API calls, and speeds up repeated recon runs
+- **Request Caching**: Built-in `requests-cache` deduplicates identical queries, saves API calls, and speeds up repeated recon runs. OAuth token requests are never cached
 - **Web-Ready API**: Drop-in `get_intel_results()` function for FastAPI/Flask/Starlette backends
 - **Verbose Logging**: Replaced `print()` statements with structured logging. Enable `--verbose` for `DEBUG`-level troubleshooting
 - **Rate Limiting**: Configurable delay between API calls to respect provider limits and avoid throttling
-- **Auto-Validation**: Strict IP, domain, and hash validation using Python's `ipaddress` stdlib and regex
+- **Auto-Validation**: Strict IPv4/IPv6, domain, and hash validation using Python's `ipaddress` stdlib and regex. IDN domains are accepted and normalized to punycode before querying
+- **Offline Test Suite**: Fully mocked pytest suite (mocks + a localhost server only) — never contacts live intel APIs
 - **Removed Sources**: BinaryEdge (decommissioned), EchoTrail (decommissioned), Onyphe (paid-only)
 
 ---
@@ -76,7 +77,7 @@ python intel_collector.py malware.com -t domain --no-save
 **CLI Arguments:**
 | Flag | Description |
 |------|-------------|
-| `indicator` | Domain, IP, or SHA256/MD5/SHA1 hash |
+| `indicator` | Domain (incl. IDN), IPv4/IPv6, or MD5/SHA1/SHA256/SHA512 hash |
 | `-t, --type` | Force `domain`, `ip`, or `hash` |
 | `-f, --format` | Output format: `json` (default) or `csv` |
 | `-s, --source` | Limit to specific providers (space-separated) |
@@ -196,6 +197,23 @@ Contributions are welcome! Please ensure:
 1. New sources follow the existing function signature: `def <source>_query(indicator: str, indicator_type: str = None) -> Optional[Dict]`
 2. All requests use `requests.Session()` with an explicit `timeout` (10s for API calls; bulk list downloads such as URLhaus use 30s)
 3. Add entries to `SOURCES_REGISTRY` with correct `env_keys` and `types`
+
+---
+
+## Changelog
+
+### v3.0.5 — 24 December 2026
+- Added **NetAPI** as a keyless source for domains and IPs (suggested in [#1](https://github.com/jasonsford/intel_collector/issues/1) by @slavaolesik)
+- IPv6 support for IP lookups; private, reserved, loopback, link-local, multicast, and zone-scoped addresses remain excluded
+- IDN domains accepted and normalized to punycode (ACE form) before querying
+- Shodan domain lookups now use the DNS endpoint (`/shodan/dns/`) instead of host lookups that always 404'd
+- Security hardening: hex-only hash validation (prevents URL-path injection), OAuth secrets and tokens never written to the response cache, `.gitignore` added
+- Stratosphere IPS now matches whole CSV fields (no substring false positives)
+- README accuracy fixes: Circl.lu requires no key; Triage supports hashes only
+- Added a fully offline pytest test suite
+
+### v3.0 — 13 May 2026
+- Consolidated all sources into a single script driven by `SOURCES_REGISTRY`, with dynamic `.env` routing, request caching, rate limiting, and a web-ready `get_intel_results()` API
 
 ---
 

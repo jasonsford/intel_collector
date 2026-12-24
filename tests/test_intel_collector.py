@@ -3,6 +3,7 @@
 All network access is mocked or pointed at a localhost test server; the suite
 never contacts real threat-intel APIs.
 """
+import os
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -28,13 +29,35 @@ def test_invalid_domains(bad):
     assert not ic.validate_domain(bad)
 
 
-def test_valid_ip():
+def test_unicode_domains_are_valid():
+    assert ic.validate_domain("münchen.de")
+    assert ic.validate_domain("日本.jp")
+
+
+def test_normalize_domain_to_punycode():
+    assert ic.normalize_domain("münchen.de") == "xn--mnchen-3ya.de"
+    assert ic.normalize_domain("日本.jp") == "xn--wgv71a.jp"
+    assert ic.normalize_domain("EXAMPLE.COM") == "example.com"  # lowercased
+    assert ic.normalize_domain("example.com") == "example.com"  # ASCII passthrough
+    assert ic.validate_domain("xn--bcher-kva.de")               # already-punycode input
+
+
+def test_valid_ips():
     assert ic.validate_ip("8.8.8.8")
+    assert ic.validate_ip("2001:4860:4860::8888")  # public IPv6 (Google DNS)
 
 
-@pytest.mark.parametrize("bad", ["127.0.0.1", "10.0.0.1", "192.168.1.1", "::1", "8.8.8.999", "localhost"])
+@pytest.mark.parametrize("bad", [
+    "127.0.0.1", "10.0.0.1", "192.168.1.1",  # private IPv4
+    "169.254.169.254",                       # link-local (cloud metadata)
+    "224.0.0.1", "ff02::1",                  # multicast v4/v6
+    "::1", "fe80::1",                        # IPv6 loopback / link-local
+    "fe80::1%eth0",                          # zone-ID scoped address
+    "8.8.8.999", "localhost", "::gg",        # malformed
+])
 def test_invalid_or_unsupported_ips(bad):
-    # Private/reserved/loopback ranges and all IPv6 are rejected by design
+    # Private/reserved/loopback/link-local/multicast ranges, scoped addresses,
+    # and malformed input are rejected by design
     assert not ic.validate_ip(bad)
 
 
@@ -167,6 +190,24 @@ def test_netapi_network_error_returns_none():
         assert ic.netapi_query("example.com", "domain") is None
 
 
+# ── Shodan endpoint selection ────────────────────────────────────────────────
+
+def test_shodan_uses_dns_endpoint_for_domains():
+    with patch.dict(os.environ, {"SHODAN_API_KEY": "testkey"}), \
+         patch.object(ic.requests.Session, "get") as mock_get:
+        mock_get.return_value = MagicMock(status_code=404)
+        ic.shodan_query("example.com", "domain")
+        assert "/shodan/dns/example.com" in mock_get.call_args[0][0]
+
+
+def test_shodan_uses_host_endpoint_for_ips():
+    with patch.dict(os.environ, {"SHODAN_API_KEY": "testkey"}), \
+         patch.object(ic.requests.Session, "get") as mock_get:
+        mock_get.return_value = MagicMock(status_code=404)
+        ic.shodan_query("8.8.8.8", "ip")
+        assert "/shodan/host/8.8.8.8" in mock_get.call_args[0][0]
+
+
 # ── find() orchestration ─────────────────────────────────────────────────────
 
 def test_find_lowercases_hashes_and_saves_report(tmp_path):
@@ -185,6 +226,24 @@ def test_find_lowercases_hashes_and_saves_report(tmp_path):
         assert result.query_value == "a" * 64
         assert result.results == {"FakeSource": {"ok": True}}
         assert result.output_path and Path(result.output_path).exists()
+    finally:
+        ic.SOURCES_REGISTRY.remove(entry)
+
+
+def test_find_normalizes_domain_to_punycode(tmp_path):
+    seen = {}
+
+    def fake(ind, t=None):
+        seen["indicator"] = ind
+        return None
+
+    entry = {"name": "FakeDomainSource", "env_keys": [], "types": {"domain"}, "func": fake}
+    ic.SOURCES_REGISTRY.append(entry)
+    try:
+        collector = ic.IntelCollector(output_dir=str(tmp_path), rate_limit_delay=0)
+        result = collector.find("münchen.de", sources=["FakeDomainSource"])
+        assert seen["indicator"] == "xn--mnchen-3ya.de"
+        assert result.query_value == "xn--mnchen-3ya.de"
     finally:
         ic.SOURCES_REGISTRY.remove(entry)
 

@@ -2,13 +2,13 @@
 
 """
 intel_collector.py
-v3.0
+v3.0.5
 
 intel_collector is a Python library to query various sources of
 threat intelligence for data on domains, file hashes, and IP addresses.
 
 github.com/jasonsford
-13 May 2026
+24 December 2026
 """
 
 import os
@@ -20,7 +20,7 @@ import time
 from datetime import datetime, timezone
 from typing import Optional, Dict, Any, List
 from dataclasses import dataclass
-from ipaddress import IPv4Address
+from ipaddress import ip_address
 from pathlib import Path
 
 import requests
@@ -63,15 +63,33 @@ requests_cache.install_cache(
 
 # Validation Helper Methods
 
+def normalize_domain(domain: str) -> Optional[str]:
+    """Return a domain in ASCII/punycode (ACE) form, or None if it can't be encoded.
+
+    Unicode domains such as "münchen.de" become "xn--mnchen-3ya.de", the form
+    threat-intel APIs expect. ASCII domains pass through, lowercased.
+    """
+    try:
+        return domain.encode("idna").decode("ascii").lower()
+    except UnicodeError:
+        return None
+
 def validate_domain(domain: str) -> bool:
-    return bool(re.match(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z]{2,})+$", domain, re.IGNORECASE))
+    # Encode to ACE first so Unicode domains are validated in ASCII form
+    ace = normalize_domain(domain)
+    return ace is not None and bool(re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z]{2,})+", ace))
 
 def validate_ip(ip: str) -> bool:
     try:
-        addr = IPv4Address(ip)
-        return not addr.is_private and not addr.is_reserved and not addr.is_loopback
+        addr = ip_address(ip)
     except ValueError:
         return False
+    # Scoped addresses (e.g. fe80::1%eth0) carry a '%' delimiter that must
+    # not be interpolated into source URLs
+    if getattr(addr, "scope_id", None):
+        return False
+    return not (addr.is_private or addr.is_reserved or addr.is_loopback
+                or addr.is_link_local or addr.is_multicast)
 
 def validate_hash(h: str) -> bool:
     # Hex-only: indicators are interpolated into source URLs, so non-hex
@@ -252,9 +270,11 @@ def pulsedive_query(indicator: str, indicator_type: str = None) -> Optional[Dict
 def shodan_query(indicator: str, indicator_type: str = None) -> Optional[Dict]:
     key = os.getenv("SHODAN_API_KEY")
     if not key: return None
+    # Domains resolve through the DNS endpoint; host lookups are for IPs
+    endpoint = "dns" if indicator_type == "domain" else "host"
     with requests.Session() as s:
         try:
-            r = s.get(f"https://api.shodan.io/shodan/host/{indicator}", params={"key": key}, timeout=10)
+            r = s.get(f"https://api.shodan.io/shodan/{endpoint}/{indicator}", params={"key": key}, timeout=10)
             if r.status_code == 200: return r.json()
             elif r.status_code == 404: return None
             else: logger.error(f"Shodan API Error ({r.status_code}): {r.text}"); return None
@@ -447,9 +467,14 @@ class IntelCollector:
     def find(self, indicator: str, indicator_type: Optional[str] = None, sources: Optional[List[str]] = None, save_file: bool = True) -> QueryResult:
         indicator_type = self._validate_and_route(indicator, forced_type=indicator_type)
 
-        # Normalize hash casing so every source receives the same value
+        # Normalize indicator form so every source receives the same value:
+        # hashes lowercased, domains converted to ASCII/punycode
         if indicator_type == "hash":
             indicator = indicator.lower()
+        elif indicator_type == "domain":
+            ace = normalize_domain(indicator)
+            if ace:
+                indicator = ace
 
         if indicator_type:
             is_valid = False
